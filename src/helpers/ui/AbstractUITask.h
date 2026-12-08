@@ -35,6 +35,7 @@ public:
   uint16_t getBattMilliVolts() const { return _board->getBattMilliVolts(); }
   float getMCUTemperature() const { return _board->getMCUTemperature(); }
   bool isBluetoothEnabled() const { return _interfaceManager->isBluetoothEnabled(); }
+  bool isBluetoothConnected() const { return _interfaceManager->isBluetoothConnected(); }
   void enableBluetooth() { _interfaceManager->enableBluetooth(); }
   void disableBluetooth() { _interfaceManager->disableBluetooth(); }
 

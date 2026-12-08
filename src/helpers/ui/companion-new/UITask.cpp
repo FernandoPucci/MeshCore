@@ -140,6 +140,11 @@ class HomeScreen : public UIScreen {
 #if UI_DISCOVER_SCREEN
     DISCOVERY,
 #endif
+#ifdef COMPANION_DIAGNOSTICS
+    DIAG_STATUS,
+    DIAG_RADIO,
+    DIAG_NETWORK,
+#endif
 #ifndef UI_NO_HIBERNATE
     SHUTDOWN,
 #endif
@@ -152,6 +157,7 @@ class HomeScreen : public UIScreen {
   NodePrefs* _node_prefs;
   uint8_t _page;
   bool _shutdown_init;
+  uint32_t _diagnostics_started_at;
   int recent_next_idx;
   AdvertPath recent[UI_RECENT_LIST_SIZE];
 #if UI_DISCOVER_SCREEN
@@ -159,6 +165,80 @@ class HomeScreen : public UIScreen {
   uint32_t disc_node_req_tag = 0;
   uint32_t disc_nodes_count = 0;
   uint32_t discovery_req_time = 0;
+#endif
+
+#ifdef COMPANION_DIAGNOSTICS
+  bool isDiagnosticPage() const {
+    return _page == HomePage::DIAG_STATUS ||
+           _page == HomePage::DIAG_RADIO ||
+           _page == HomePage::DIAG_NETWORK;
+  }
+
+  const char* diagnosticTitle() const {
+    switch (_page) {
+      case HomePage::DIAG_STATUS: return "STATUS          01/03";
+      case HomePage::DIAG_RADIO: return "RADIO           02/03";
+      case HomePage::DIAG_NETWORK: return "NETWORK         03/03";
+      default: return "";
+    }
+  }
+
+  void renderDiagnosticPage(DisplayDriver& display) {
+    char tmp[40];
+    display.setTextSize(1);
+    display.setColor(UIColor::primary_txt);
+    if (_page == HomePage::DIAG_STATUS) {
+      uint16_t battery = _task->getBattMilliVolts();
+      int percent = ((int)battery - 3000) * 100 / 1200;
+      if (percent < 0) percent = 0;
+      if (percent > 100) percent = 100;
+      snprintf(tmp, sizeof(tmp), "BAT %d%% %u.%02uV", percent,
+               battery / 1000, (battery % 1000) / 10);
+      display.setCursor(0, 20);
+      display.print(tmp);
+      display.drawRect(3, 30, display.width() - 6, 8);
+      display.fillRect(4, 31, (display.width() - 8) * percent / 100, 6);
+      uint32_t uptime = (millis() - _diagnostics_started_at) / 1000;
+      snprintf(tmp, sizeof(tmp), "UP %luh %02lum",
+               (unsigned long)(uptime / 3600),
+               (unsigned long)((uptime / 60) % 60));
+      display.setCursor(0, 42);
+      display.print(tmp);
+      snprintf(tmp, sizeof(tmp), "BLE %s %s",
+               _task->isBluetoothEnabled() ? "ON" : "OFF",
+               _task->isBluetoothConnected() ? "CONNECTED" : "WAITING");
+      display.setCursor(0, 53);
+      display.print(tmp);
+    } else if (_page == HomePage::DIAG_RADIO) {
+      snprintf(tmp, sizeof(tmp), "RSSI %d dBm", (int)radio_driver.getLastRSSI());
+      display.setCursor(0, 20);
+      display.print(tmp);
+      snprintf(tmp, sizeof(tmp), "SNR %.1f dB", radio_driver.getLastSNR());
+      display.setCursor(0, 31);
+      display.print(tmp);
+      snprintf(tmp, sizeof(tmp), "FREQ %.3f MHz", _node_prefs->freq);
+      display.setCursor(0, 42);
+      display.print(tmp);
+      snprintf(tmp, sizeof(tmp), "TX POWER %d dBm", _node_prefs->tx_power_dbm);
+      display.setCursor(0, 53);
+      display.print(tmp);
+    } else {
+      snprintf(tmp, sizeof(tmp), "RX PACKETS %lu",
+               (unsigned long)radio_driver.getPacketsRecv());
+      display.setCursor(0, 20);
+      display.print(tmp);
+      snprintf(tmp, sizeof(tmp), "TX PACKETS %lu",
+               (unsigned long)radio_driver.getPacketsSent());
+      display.setCursor(0, 31);
+      display.print(tmp);
+      snprintf(tmp, sizeof(tmp), "CONTACTS %d", _task->getMesh()->getNumContacts());
+      display.setCursor(0, 42);
+      display.print(tmp);
+      display.setColor(UIColor::secondary_txt);
+      display.setCursor(0, 53);
+      display.print("COUNTERS SINCE BOOT");
+    }
+  }
 #endif
 
   void renderBatteryIndicator(DisplayDriver& display, uint16_t batteryMilliVolts) {
@@ -255,7 +335,7 @@ class HomeScreen : public UIScreen {
 public:
   HomeScreen(UITask* task, mesh::RTCClock* rtc, SensorManager* sensors, NodePrefs* node_prefs)
      : _task(task), _rtc(rtc), _sensors(sensors), _node_prefs(node_prefs), _page(0),
-       _shutdown_init(false), sensors_lpp(200)
+       _shutdown_init(false), _diagnostics_started_at(millis()), sensors_lpp(200)
   {
     memset(recent, 0, sizeof(recent));
     recent_next_idx = 0;
@@ -359,6 +439,12 @@ public:
     // node name
     display.setTextSize(1);
     display.setColor(UIColor::title_txt);
+#ifdef COMPANION_DIAGNOSTICS
+    if (isDiagnosticPage()) {
+      display.setCursor(0, 2);
+      display.print(diagnosticTitle());
+    } else {
+#endif
     char filtered_name[sizeof(_node_prefs->node_name)];
     display.translateUTF8ToBlocks(filtered_name, _node_prefs->node_name, sizeof(filtered_name));
     display.setCursor(0, 2);
@@ -366,6 +452,9 @@ public:
 
     // battery voltage
     renderBatteryIndicator(display, _task->getBattMilliVolts());
+#ifdef COMPANION_DIAGNOSTICS
+    }
+#endif
 
     // curr page indicator
     if (UIColor::title_bkg == UIColor::window_bkg) {
@@ -716,6 +805,10 @@ public:
         y = 10 + 11 * DISCOVERED_NODES_TABLE_SIZE;
         display.drawTextCentered(display.width() / 2, y, "discover: " PRESS_LABEL);
       }
+#endif
+#ifdef COMPANION_DIAGNOSTICS
+    } else if (isDiagnosticPage()) {
+      renderDiagnosticPage(display);
 #endif
 #ifndef UI_NO_HIBERNATE
     } else if (_page == HomePage::SHUTDOWN) {
