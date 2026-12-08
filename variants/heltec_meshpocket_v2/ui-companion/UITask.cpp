@@ -81,7 +81,7 @@ public:
 
     display.setColor(UIColor::secondary_txt);
     display.setTextSize(1);
-    display.drawTextCentered(display.width()/2, 48, _build_date);
+    display.drawTextCentered(display.width()/2, 48, "custom by PR2YZ");
 
     return 1000;
   }
@@ -125,6 +125,7 @@ struct AdvertPath {
 class HomeScreen : public UIScreen {
   enum HomePage {
     FIRST,
+    CLOCK,
     RECENT,
     RADIO,
 #ifdef BLE_PIN_CODE
@@ -315,12 +316,34 @@ public:
     return true;
   }
 
+  bool keepDisplayOn() const override {
+    return _page == HomePage::CLOCK;
+  }
+
   int render(DisplayDriver& display) override {
     if (isPowerPage()) {
       const int interval = powerUi.render(::display, powerPageFullRefresh);
       powerPageFullRefresh = false;
       return interval;
     }
+
+    if (_page == HomePage::CLOCK) {
+      char clock_text[6];
+      char seconds_text[3];
+      uint32_t now = _rtc->getCurrentTime();
+      now += (int32_t)_node_prefs->tz_offset * 3600;
+      DateTime dt(now);
+      snprintf(clock_text, sizeof(clock_text), "%02d:%02d", dt.hour(), dt.minute());
+      snprintf(seconds_text, sizeof(seconds_text), "%02d", dt.second());
+
+      display.setColor(UIColor::primary_txt);
+      display.setTextSize(4);
+      display.drawTextCentered(display.width() / 2, 4, clock_text);
+      display.setTextSize(2);
+      display.drawTextRightAlign(display.width() - 2, display.height() - 16, seconds_text);
+      return 1000;
+    }
+
     display.setColor(UIColor::title_bkg);
     display.fillRect(0, 0, display.width(), 12);
     char tmp[80];
@@ -1217,7 +1240,7 @@ void UITask::loop() {
         _auto_off = millis() + _node_prefs->ui_auto_off_delay * 1000;
       }
 #endif
-      if (millis() > _auto_off) {
+      if (!curr->keepDisplayOn() && millis() > _auto_off) {
         homeScreen->invalidatePowerPage();
         if (_node_prefs->ui_auto_off_blank &&
               !(_node_prefs->ui_auto_off_keep_msgs
