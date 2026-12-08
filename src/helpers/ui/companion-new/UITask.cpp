@@ -80,7 +80,7 @@ public:
 
     display.setColor(UIColor::secondary_txt);
     display.setTextSize(1);
-    display.drawTextCentered(display.width()/2, 48, _build_date);
+    display.drawTextCentered(display.width()/2, 48, "custom by PR2YZ");
 
     return 1000;
   }
@@ -124,6 +124,7 @@ struct AdvertPath {
 class HomeScreen : public UIScreen {
   enum HomePage {
     FIRST,
+    CLOCK,
     RECENT,
     RADIO,
 #ifdef BLE_PIN_CODE
@@ -308,7 +309,50 @@ public:
     }
   }
 
+  bool keepDisplayOn() const override {
+    return _page == HomePage::CLOCK;
+  }
+
   int render(DisplayDriver& display) override {
+    if (_page == HomePage::CLOCK) {
+      char status[32];
+      char temperature[12];
+      float temp_c = _task->getMCUTemperature();
+      if (isnan(temp_c)) {
+        strcpy(temperature, "--C");
+      } else {
+        snprintf(temperature, sizeof(temperature), "%.0fC", temp_c);
+      }
+
+      uint16_t battery_mv = _task->getBattMilliVolts();
+      int battery_percentage = ((battery_mv - BATT_MIN_MILLIVOLTS) * 100) /
+                               (BATT_MAX_MILLIVOLTS - BATT_MIN_MILLIVOLTS);
+      if (battery_percentage < 0) battery_percentage = 0;
+      if (battery_percentage > 100) battery_percentage = 100;
+      snprintf(status, sizeof(status), "BAT: %d%%  MCU: %s", battery_percentage, temperature);
+
+      display.setColor(UIColor::title_bkg);
+      display.fillRect(0, 0, display.width(), 12);
+      display.setColor(UIColor::title_txt);
+      display.setTextSize(1);
+      display.drawTextCentered(display.width() / 2, 2, status);
+
+      uint32_t raw_now = _rtc->getCurrentTime();
+      uint32_t local_now = (uint32_t)((int64_t)raw_now - 3 * 3600);
+      DateTime dt(local_now);
+      char clock_text[6];
+      char seconds_text[3];
+      snprintf(clock_text, sizeof(clock_text), "%02d:%02d", dt.hour(), dt.minute());
+      snprintf(seconds_text, sizeof(seconds_text), "%02d", dt.second());
+
+      display.setColor(UIColor::primary_txt);
+      display.setTextSize(4);
+      display.drawTextCentered(display.width() / 2, 16, clock_text);
+      display.setTextSize(2);
+      display.drawTextRightAlign(display.width() - 2, display.height() - 16, seconds_text);
+      return 1000;
+    }
+
     display.setColor(UIColor::title_bkg);
     display.fillRect(0, 0, display.width(), 12);
     char tmp[80];
@@ -1247,7 +1291,7 @@ void UITask::loop() {
         _auto_off = millis() + _node_prefs->ui_auto_off_delay * 1000;
       }
 #endif
-      if (millis() > _auto_off) {
+      if (!curr->keepDisplayOn() && millis() > _auto_off) {
         if (_node_prefs->ui_auto_off_blank &&
               !(_node_prefs->ui_auto_off_keep_msgs 
                           && curr == msg_preview)) { 
