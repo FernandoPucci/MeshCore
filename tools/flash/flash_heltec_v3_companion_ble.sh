@@ -14,7 +14,8 @@ else
 fi
 
 echo "Gravando Heltec V3 pela porta ${PORT}"
-"${PIO_BIN}" -d "${ROOT_DIR}" run \
+cd "${ROOT_DIR}"
+"${PIO_BIN}" run \
   -e Heltec_v3_companion_radio_ble \
   -t upload \
   --upload-port "${PORT}"
